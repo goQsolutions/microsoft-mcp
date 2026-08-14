@@ -252,7 +252,7 @@ def create_email_draft(
             [attachments] if isinstance(attachments, str) else attachments
         )
         for file_path in attachment_paths:
-            path = pl.Path(file_path).expanduser().resolve()
+            path = _safe_path(file_path)
             content_bytes = path.read_bytes()
             att_size = len(content_bytes)
             att_name = path.name
@@ -329,7 +329,7 @@ def send_email(
             [attachments] if isinstance(attachments, str) else attachments
         )
         for file_path in attachment_paths:
-            path = pl.Path(file_path).expanduser().resolve()
+            path = _safe_path(file_path)
             content_bytes = path.read_bytes()
             att_size = len(content_bytes)
             att_name = path.name
@@ -755,61 +755,6 @@ def list_files(
     ]
 
 
-@mcp.tool
-def get_file(file_id: str, account_id: str, download_path: str) -> dict[str, Any]:
-    """Download a file from OneDrive to local path"""
-    import subprocess
-
-    metadata = graph.request("GET", f"/me/drive/items/{file_id}", account_id)
-    if not metadata:
-        raise ValueError(f"File with ID {file_id} not found")
-
-    download_url = metadata.get("@microsoft.graph.downloadUrl")
-    if not download_url:
-        raise ValueError("No download URL available for this file")
-
-    try:
-        subprocess.run(
-            ["curl", "-L", "-o", download_path, download_url],
-            check=True,
-            capture_output=True,
-        )
-
-        return {
-            "path": download_path,
-            "name": metadata.get("name", "unknown"),
-            "size_mb": round(metadata.get("size", 0) / (1024 * 1024), 2),
-            "mime_type": metadata.get("file", {}).get("mimeType") if metadata else None,
-        }
-    except subprocess.CalledProcessError as e:
-        raise RuntimeError(f"Failed to download file: {e.stderr.decode()}")
-
-
-@mcp.tool
-def create_file(
-    onedrive_path: str, local_file_path: str, account_id: str
-) -> dict[str, Any]:
-    """Upload a local file to OneDrive"""
-    path = pl.Path(local_file_path).expanduser().resolve()
-    data = path.read_bytes()
-    result = graph.upload_large_file(
-        f"/me/drive/root:/{onedrive_path}:", data, account_id
-    )
-    if not result:
-        raise ValueError(f"Failed to create file at path: {onedrive_path}")
-    return result
-
-
-@mcp.tool
-def update_file(file_id: str, local_file_path: str, account_id: str) -> dict[str, Any]:
-    """Update OneDrive file content from a local file"""
-    path = pl.Path(local_file_path).expanduser().resolve()
-    data = path.read_bytes()
-    result = graph.upload_large_file(f"/me/drive/items/{file_id}", data, account_id)
-    if not result:
-        raise ValueError(f"Failed to update file with ID: {file_id}")
-    return result
-
 
 @mcp.tool
 def delete_file(file_id: str, account_id: str) -> dict[str, str]:
@@ -817,34 +762,6 @@ def delete_file(file_id: str, account_id: str) -> dict[str, str]:
     graph.request("DELETE", f"/me/drive/items/{file_id}", account_id)
     return {"status": "deleted"}
 
-
-@mcp.tool
-def get_attachment(
-    email_id: str, attachment_id: str, save_path: str, account_id: str
-) -> dict[str, Any]:
-    """Download email attachment to a specified file path"""
-    result = graph.request(
-        "GET", f"/me/messages/{email_id}/attachments/{attachment_id}", account_id
-    )
-
-    if not result:
-        raise ValueError("Attachment not found")
-
-    if "contentBytes" not in result:
-        raise ValueError("Attachment content not available")
-
-    # Save attachment to file
-    path = pl.Path(save_path).expanduser().resolve()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    content_bytes = base64.b64decode(result["contentBytes"])
-    path.write_bytes(content_bytes)
-
-    return {
-        "name": result.get("name", "unknown"),
-        "content_type": result.get("contentType", "application/octet-stream"),
-        "size": result.get("size", 0),
-        "saved_to": str(path),
-    }
 
 
 @mcp.tool
