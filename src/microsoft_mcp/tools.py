@@ -1,9 +1,19 @@
 import base64
 import datetime as dt
 import pathlib as pl
+import os
 from typing import Any
 from fastmcp import FastMCP
 from . import graph, auth
+
+SAFE_ROOT = pl.Path(os.getenv("MICROSOFT_MCP_SAFE_DIR", pl.Path.home() / "microsoft-mcp-files")).resolve()
+SAFE_ROOT.mkdir(parents=True, exist_ok=True)
+
+def _safe_path(user_path: str) -> pl.Path:
+    resolved = pl.Path(user_path).expanduser().resolve()
+    if not resolved.is_relative_to(SAFE_ROOT):
+        raise ValueError(f"Path must be inside {SAFE_ROOT}, got: {resolved}")
+    return resolved
 
 mcp = FastMCP("microsoft-mcp")
 
